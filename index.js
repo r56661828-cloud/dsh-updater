@@ -15,7 +15,7 @@ const PROFILE_DIR = process.env.DSH_PROFILE_DIR || path.join(os.homedir(), '.dsh
 const HOOK_PACKAGES = ['@deepseek-ai/dsh-hooks-claude-code', '@deepseek-ai/dsh-hook-protocol', '@deepseek-ai/dsh-llm'];
 const BUSY_PHASES = ['running', 'awaiting-restart', 'restarting', 'selfcheck'];
 
-const inject = ['webServer'];
+const inject = ['webServer', 'connection'];
 // 升级后自检控制面：running 为防重入标志（runSelfcheck 内部检查 + POST /selfcheck 手动触发共用）；
 // run 为执行入口，间接一层是为了可测试性——测试替换执行体，避免真跑自检（会写 status.json/读系统状态）
 export const selfcheck = {
@@ -326,10 +326,40 @@ export function apply(ctx) {
     }
   } catch {}
 
+  // ── 路由准入守卫（2026-12-14 修复：收录评审指出的无校验问题）────────────
+  // 作用：过 DSH 的 Host/Origin 栅栏 + 浏览器登录态检查，挡住跨站页面与无凭证调用。
+  // 语义：requestRejection 返回 401（未登录）/ 403（Host·Origin 不可信），undefined 放行。
+  // 策略：fail-closed —— 服务缺失或调用抛错一律 403 并写 error 日志（安全修复不静默降级）。
+  function rejected(ctx, req, res) {
+    let rejection;
+    try {
+      const c = Reflect.get(ctx, 'connection');
+      if (!c || typeof c.requestRejection !== 'function') {
+        log('error', 'route-guard', 'connection service unavailable; refusing request (fail-closed)', { path: req.url });
+        rejection = 403;
+      } else {
+        rejection = c.requestRejection(req);
+      }
+    } catch (e) {
+      log('error', 'route-guard', 'requestRejection threw; refusing request (fail-closed)', { path: req.url, error: (e && e.message) || String(e) });
+      rejection = 403;
+    }
+    if (rejection === undefined) return false;
+    res.statusCode = rejection;
+    res.end();
+    log('warn', 'route-guard', 'request rejected by connection fence', {
+      status: rejection, method: req.method, path: req.url,
+      origin: (req.headers && req.headers.origin) || null,
+      site: (req.headers && req.headers['sec-fetch-site']) || null,
+    });
+    return true;
+  }
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: '/api/dsh-updater',
     handler: async (req, res) => {
+      if (rejected(ctx, req, res)) return;
       const u = new URL(req.url, 'http://localhost');
       const p = u.pathname.replace(/^\/api\/dsh-updater/, '').replace(/\/+$/, '') || '/';
       try {

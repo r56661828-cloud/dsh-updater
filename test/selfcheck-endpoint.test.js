@@ -24,6 +24,9 @@ let routeDef = null;
 apply({
   effect: (fn) => fn(),
   webServer: { register: (def) => { routeDef = def; } },
+  // 2026-12-14 路由准入守卫（connection.requestRejection fail-closed）配套桩：
+  // 模拟已登录本机浏览器（fence 放行），保证本文件原断言只测 selfcheck 分支语义、不测守卫
+  connection: { requestRejection: () => undefined },
 });
 if (!routeDef) throw new Error('webServer.register 未被调用：apply() 注册失败');
 
