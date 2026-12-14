@@ -15,7 +15,9 @@ const PROFILE_DIR = process.env.DSH_PROFILE_DIR || path.join(os.homedir(), '.dsh
 const HOOK_PACKAGES = ['@deepseek-ai/dsh-hooks-claude-code', '@deepseek-ai/dsh-hook-protocol', '@deepseek-ai/dsh-llm'];
 const BUSY_PHASES = ['running', 'awaiting-restart', 'restarting', 'selfcheck'];
 
-const inject = ['webServer', 'connection'];
+// 路由鉴权交给宿主：0.3.0 起 dsh-host-webserver 在分发前统一准入，WebRoute.auth 默认 required，
+// 未登录返回 401、跨站 Host/Origin 不过返回 403，handler 不会再被裸调用。
+const inject = ['webServer'];
 // 升级后自检控制面：running 为防重入标志（runSelfcheck 内部检查 + POST /selfcheck 手动触发共用）；
 // run 为执行入口，间接一层是为了可测试性——测试替换执行体，避免真跑自检（会写 status.json/读系统状态）
 export const selfcheck = {
@@ -92,6 +94,20 @@ function log(level, tag, msg, extra) {
     fs.appendFileSync(LOG_PATH, JSON.stringify({ ts: bjTs(), level, tag, msg, ...(extra && typeof extra === 'object' && Object.keys(extra).length ? { extra } : {}) }) + '\n');
     try { if (fs.statSync(LOG_PATH).size > 2 * 1024 * 1024) fs.renameSync(LOG_PATH, LOG_PATH + '.1'); } catch {}
   } catch {}
+}
+// 0.3.0 起宿主对不兼容插件有两种拒绝日志：bundle 被整包跳过 / 单行被禁用。
+// 两者都意味着“升级后功能缺失”，S6 的通用错误正则覆盖不到“disabling … is incompatible”，单列一项。
+export function profileRefusals(lines) {
+  const re = /skipping profile bundle|disabling profile plugin row/i;
+  return (Array.isArray(lines) ? lines : []).filter(l => re.test(String(l)));
+}
+// 升级重启的 systemd 事务存在中间态：新实例已起、unit 仍可能报 deactivating/activating。
+// 只有 active 是成功终态，failed/not-found 是失败终态，其余都值得再等——S5 据此轮询。
+export function serviceVerdict(stdout) {
+  const s = String(stdout == null ? '' : stdout).trim();
+  if (s === 'active') return 'active';
+  if (s === 'failed' || s === 'not-found') return 'dead';
+  return 'pending';
 }
 function archiveStatus(cur) {
   // 每次新升级开始前，把上一次的 status.json 归档到 history/（保留最近 10 份）
@@ -257,18 +273,37 @@ async function runSelfcheck() {
     } catch (e) { finishSelfcheckStep('selfcheck-roles', false, e.message, 'warn'); }
 
     st = addSelfcheckStep('selfcheck-service', '自检 S5：服务健康');
+    const svcStart = Date.now();
+    const svcDeadline = svcStart + 60000;
+    let svcLast = '';
+    let svcVerdict = 'pending';
     try {
-      const a = await sh('systemctl', ['--user', 'is-active', 'dsh-web'], { env: userEnv(), timeout: 10000 });
-      finishSelfcheckStep('selfcheck-service', a.stdout.trim() === 'active', 'is-active=' + a.stdout.trim(), 'fail');
-    } catch (e) { finishSelfcheckStep('selfcheck-service', false, e.message, 'fail'); }
+      while (Date.now() < svcDeadline) {
+        try {
+          const a = await sh('systemctl', ['--user', 'is-active', 'dsh-web'], { env: userEnv(), timeout: 10000 });
+          svcLast = String(a.stdout || '').trim();
+          svcVerdict = serviceVerdict(svcLast);
+        } catch (e) {
+          svcLast = 'sh error: ' + ((e && e.message) || String(e));
+          svcVerdict = 'pending';
+        }
+        if (svcVerdict !== 'pending') break;
+        await new Promise(r => setTimeout(r, 3000));
+      }
+    } catch (e) { svcLast = (e && e.message) || String(e); }
+    finishSelfcheckStep('selfcheck-service', svcVerdict === 'active',
+      'is-active=' + (svcLast || '?') + '（等待 ' + Math.round((Date.now() - svcStart) / 1000) + 's）', 'fail');
 
+    // S6/S9 共用同一次 journalctl 拉取：S6 扫通用错误行，S9 用原始行扫插件兼容性拒绝
+    let journalLines = null; let journalError = null;
     st = addSelfcheckStep('selfcheck-journal', '自检 S6：journal 错误扫描');
     try {
       const since = new Date(restartTs - 5000).toISOString();
       const j = await sh('journalctl', ['--user', '-u', 'dsh-web', '--since', since, '--no-pager'], { env: userEnv(), timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
-      const lines = String(j.stdout || '').split(/\r?\n/).filter(l => /error|failed|not found|ENOTEMPTY|ENOENT/i.test(l));
+      journalLines = String(j.stdout || '').split(/\r?\n/).filter(Boolean);
+      const lines = journalLines.filter(l => /error|failed|not found|ENOTEMPTY|ENOENT/i.test(l));
       finishSelfcheckStep('selfcheck-journal', lines.length === 0, lines.length ? lines.slice(0, 3).join(' ⏎ ') : '重启窗口零错误', 'warn');
-    } catch (e) { finishSelfcheckStep('selfcheck-journal', false, e.message, 'warn'); }
+    } catch (e) { journalError = e.message; finishSelfcheckStep('selfcheck-journal', false, e.message, 'warn'); }
 
     st = addSelfcheckStep('selfcheck-hooks', '自检 S7：hooks 三包在位');
     try {
@@ -291,6 +326,17 @@ async function runSelfcheck() {
       finishSelfcheckStep('selfcheck-plugin-versions', bad.length === 0,
         bad.length ? '版本未跟随宿主: ' + bad.join('; ') + ' —— 修复: pnpm add <pkg>@' + hostV : '全部随宿主版本对齐', 'warn');
     } catch (e) { finishSelfcheckStep('selfcheck-plugin-versions', false, e.message, 'warn'); }
+
+    // S9：复用 S6 的 journal 拉取，扫描宿主对不兼容插件的两种拒绝（bundle 跳过 / 行禁用）。
+    // 命中即硬缺陷（插件没在跑=功能缺失）记 failed；journal 拉不到只记 warn（S6 已提示过）。
+    st = addSelfcheckStep('selfcheck-profile-refusals', '自检 S9：插件兼容性拒绝（被跳过/被禁用）');
+    if (journalLines === null) finishSelfcheckStep('selfcheck-profile-refusals', false, 'journal 不可读: ' + (journalError || 'unknown'), 'warn');
+    else {
+      const bad = profileRefusals(journalLines);
+      finishSelfcheckStep('selfcheck-profile-refusals', bad.length === 0,
+        bad.length ? '有插件未加载: ' + bad.slice(0, 3).map(l => l.trim().slice(0, 300)).join(' ⏎ ') : '无 bundle 跳过 / 插件行禁用',
+        'fail');
+    }
 
     // 人工项占位（机器做不了的明示给用户）
     for (const [id, title] of [['manual-gui', '人工确认：GUI 冒烟'], ['manual-session', '人工确认：新会话工具下发']]) {
@@ -326,40 +372,11 @@ export function apply(ctx) {
     }
   } catch {}
 
-  // ── 路由准入守卫（2026-12-14 修复：收录评审指出的无校验问题）────────────
-  // 作用：过 DSH 的 Host/Origin 栅栏 + 浏览器登录态检查，挡住跨站页面与无凭证调用。
-  // 语义：requestRejection 返回 401（未登录）/ 403（Host·Origin 不可信），undefined 放行。
-  // 策略：fail-closed —— 服务缺失或调用抛错一律 403 并写 error 日志（安全修复不静默降级）。
-  function rejected(ctx, req, res) {
-    let rejection;
-    try {
-      const c = Reflect.get(ctx, 'connection');
-      if (!c || typeof c.requestRejection !== 'function') {
-        log('error', 'route-guard', 'connection service unavailable; refusing request (fail-closed)', { path: req.url });
-        rejection = 403;
-      } else {
-        rejection = c.requestRejection(req);
-      }
-    } catch (e) {
-      log('error', 'route-guard', 'requestRejection threw; refusing request (fail-closed)', { path: req.url, error: (e && e.message) || String(e) });
-      rejection = 403;
-    }
-    if (rejection === undefined) return false;
-    res.statusCode = rejection;
-    res.end();
-    log('warn', 'route-guard', 'request rejected by connection fence', {
-      status: rejection, method: req.method, path: req.url,
-      origin: (req.headers && req.headers.origin) || null,
-      site: (req.headers && req.headers['sec-fetch-site']) || null,
-    });
-    return true;
-  }
-
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
     path: '/api/dsh-updater',
+    auth: 'required',
     handler: async (req, res) => {
-      if (rejected(ctx, req, res)) return;
       const u = new URL(req.url, 'http://localhost');
       const p = u.pathname.replace(/^\/api\/dsh-updater/, '').replace(/\/+$/, '') || '/';
       try {

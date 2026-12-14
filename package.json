@@ -1,6 +1,6 @@
 {
   "name": "@you-renjun/dsh-updater",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "type": "module",
   "description": "In-app updater for DeepSeek Harness: checks the latest release, walks you through install and restart, then re-runs a self-check so a broken upgrade is visible before you keep working.",
   "exports": {
@@ -60,6 +60,6 @@
     "url": "https://gitee.com/you-renjun/dsh-updater/issues"
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.1"
+    "dsh": ">=0.3.0-rc.1"
   }
 }
