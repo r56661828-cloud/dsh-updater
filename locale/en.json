@@ -1,9 +1,9 @@
 {
   "meta": {
-    "title": "dsh Updater",
-    "description": "Checks for new @deepseek-ai/dsh releases and runs the guided upgrade, restart, and post-upgrade self-check flow."
+    "title": "DSH updater",
+    "description": "Checks the latest @deepseek-ai/dsh release and runs a guided upgrade: install, restart, and a post-upgrade self-check. When an update is available, an Update button appears in the sidebar footer; clicking it opens the upgrade panel. Only the latest channel is followed, and restarting interrupts active sessions."
   },
-  "title": "dsh Update",
+  "title": "DSH update",
   "btn": {
     "upgrade": "Update",
     "start": "Start upgrade",
@@ -22,6 +22,8 @@
   "phase.done": "Upgrade complete ✓",
   "phase.done-with-warnings": "Upgrade complete with warnings ⚠",
   "phase.failed": "Upgrade failed and was aborted",
+  "progress.label": "Upgrade progress",
+  "lastrun.summary": "Previous upgrade: {time} → {target} ({phase}); click \"{start}\" to start this upgrade",
   "banner.netdown": "Disconnected from the service, reconnecting…",
   "banner.restartNote": "Restarting interrupts all active sessions; this page recovers automatically.",
   "manual.title": "Manual confirmation items",

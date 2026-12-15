@@ -35,4 +35,8 @@ export const CSS = `
 .dupd-manual-title { font-weight: 600; margin-bottom: 6px; }
 .dupd-manual-item { opacity: .85; padding: 2px 0; }
 .dupd-error { color: var(--dsw-alias-state-error-primary); }
+.dupd-progress { height: 4px; margin: 8px 0; border-radius: 2px; background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
+.dupd-progress-bar { height: 100%; background: var(--dsw-alias-brand-primary); transition: width .2s ease; }
+.dupd-progress-indeterminate { width: 40%; animation: dupd-progress-slide 1.2s ease-in-out infinite; }
+@keyframes dupd-progress-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
 `;

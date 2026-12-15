@@ -17,7 +17,7 @@ DSH 的升级通常意味着「退出、在终端里装、再启动、手动确�
 
 ## 安装
 
-从 Gitee 安装（需要 DSH ≥ 0.3.0-rc.1）：
+从 Gitee 安装（需要 DSH ≥ 0.3.0-rc.2）：
 
 ```sh
 dsh plugin --profile web add git+https://gitee.com/you-renjun/dsh-updater.git

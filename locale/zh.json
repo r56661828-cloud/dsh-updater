@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "dsh 版本更新",
-    "description": "检查 @deepseek-ai/dsh 新版本，并以向导式步骤执行升级、重启与升级后自检。"
+    "description": "检查 @deepseek-ai/dsh 最新版本，并引导完成升级、重启与升级后自检。发现新版本时侧栏底部会出现「更新」按钮，点击打开升级面板。只跟踪 latest 频道，重启会中断活动会话。"
   },
   "title": "dsh 版本更新",
   "btn": {
@@ -22,6 +22,8 @@
   "phase.done": "升级完成 ✓",
   "phase.done-with-warnings": "升级完成，但有警告 ⚠",
   "phase.failed": "升级失败，已中止",
+  "progress.label": "升级进度",
+  "lastrun.summary": "上次升级记录：{time} → {target}（{phase}）；点「{start}」发起本次升级",
   "banner.netdown": "与服务断开，自动重连中…",
   "banner.restartNote": "重启将中断所有活动会话，页面会自动恢复。",
   "manual.title": "需人工确认项",

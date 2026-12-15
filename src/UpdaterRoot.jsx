@@ -92,11 +92,28 @@ function UpdaterRoot({ api, t, wide }) {
   const stepIcon = st => st.state === 'done' ? '✓' : st.state === 'failed' ? '✗' : st.state === 'warn' ? '⚠' : st.state === 'manual' ? '☰' : st.state === 'running' ? '◌' : '○';
   const stepClass = st => 'dupd-step dupd-' + st.state;
 
+  // 长耗时阶段（running/restarting/selfcheck）的进度条：running/selfcheck 有步骤可测量（按步数比例），
+  // restarting 尚无进度信号，走不定态动画。
+  const doneCount = steps.filter(st => st.state === 'done' || st.state === 'warn' || st.state === 'manual').length;
+  const measuredProgress = steps.length > 0 && (ph === 'running' || ph === 'selfcheck');
+  const progress = inFlight ? h('div', {
+    key: 'progress', className: 'dupd-progress', role: 'progressbar',
+    'aria-label': fmt(t, 'progress.label'), 'aria-valuemin': 0,
+    ...(measuredProgress ? { 'aria-valuemax': steps.length, 'aria-valuenow': doneCount } : {}),
+  }, h('div', {
+    className: 'dupd-progress-bar' + (measuredProgress ? '' : ' dupd-progress-indeterminate'),
+    style: measuredProgress ? { width: Math.round(doneCount / steps.length * 100) + '%' } : undefined,
+  })) : null;
+
   // 终态 + 有待执行的新升级：旧步骤是“上次运行记录”，不与本次目标混排——只显示一行摘要
   const stepView = (terminalPh && freshTarget)
     ? h('div', { key: 'lastrun', className: 'dupd-empty' },
-        '上次升级记录：' + (status && status.finishedAt ? new Date(status.finishedAt).toLocaleString('zh-CN', { hour12: false }) : '—') +
-        ' → ' + ((status && status.target) || '?') + '（' + fmt(t, 'phase.' + ph) + '）；点「开始升级」发起本次升级',
+        fmt(t, 'lastrun.summary', {
+          time: status && status.finishedAt ? new Date(status.finishedAt).toLocaleString(undefined, { hour12: false }) : '—',
+          target: (status && status.target) || '?',
+          phase: fmt(t, 'phase.' + ph),
+          start: fmt(t, 'btn.start'),
+        }),
       )
     : (steps.length ? h('ul', { key: 'steps', className: 'dupd-steps' }, steps.map((st, i) => h('li', { key: st.id + '-' + i, className: stepClass(st) },
         h('span', { className: 'dupd-step-icon', 'aria-hidden': true }, stepIcon(st)),
@@ -136,6 +153,7 @@ function UpdaterRoot({ api, t, wide }) {
       ),
       info ? h('div', { className: 'dupd-subtitle' }, fmt(t, 'subtitle', { current: info.current, target: info.latest })) : null,
       banner, errLine,
+      progress,
       h('div', { className: 'dupd-steps-wrap' }, stepView, manual),
       h('div', { className: 'dupd-modal-actions' },
         action,

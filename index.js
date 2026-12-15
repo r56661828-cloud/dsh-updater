@@ -363,14 +363,19 @@ async function runSelfcheck() {
 export function apply(ctx) {
   try { fs.mkdirSync(STATE_DIR, { recursive: true }); } catch {}
 
-  // 跨重启接棒：上一实例发出的重启完成后，由新实例自动执行升级后自检
-  try {
-    const s = readStatus();
-    if (s && s.selfcheckPending && s.phase === 'restarting') {
-      log('info', 'handover', 'selfcheck handed over from previous instance', { target: s.target, restartedAt: s.restartedAt });
-      setTimeout(() => { runSelfcheck().catch(() => {}); }, 5000); // 等服务/插件面稳定后再跑
-    }
-  } catch {}
+  ctx.effect(() => {
+    // 跨重启接棒：上一实例发出的重启完成后，由新实例自动执行升级后自检。
+    // 定时器归 ctx.effect 生命周期管理：effect 返回清理函数，宿主卸载/重载插件时取消挂起的接棒。
+    try {
+      const s = readStatus();
+      if (s && s.selfcheckPending && s.phase === 'restarting') {
+        log('info', 'handover', 'selfcheck handed over from previous instance', { target: s.target, restartedAt: s.restartedAt });
+        const timer = setTimeout(() => { selfcheck.run().catch(() => {}); }, 5000); // 等服务/插件面稳定后再跑
+        return () => clearTimeout(timer);
+      }
+    } catch {}
+    return () => {};
+  }, 'dsh-updater: handover selfcheck');
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
