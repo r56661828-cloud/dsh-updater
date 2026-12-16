@@ -89,7 +89,26 @@ function UpdaterRoot({ api, t, wide }) {
   if (freshTarget && ph !== 'awaiting-restart' && ph !== 'restarting') banner.push(h('div', { key: 'note2', className: 'dupd-banner dupd-muted' }, fmt(t, 'banner.restartNote')));
   if (ph === 'awaiting-restart' || ph === 'restarting') banner.push(h('div', { key: 'note', className: 'dupd-banner dupd-muted' }, fmt(t, 'banner.restartNote')));
 
-  const stepIcon = st => st.state === 'done' ? '✓' : st.state === 'failed' ? '✗' : st.state === 'warn' ? '⚠' : st.state === 'manual' ? '☰' : st.state === 'running' ? '◌' : '○';
+  // 步骤状态图标：统一内联 SVG（viewBox 0 0 16 16，fill none，颜色走 currentColor / 主题 token），
+  // 替代原 Unicode 字形（✓ ✗ ⚠ ☰ ◌ ○）与 running 的 ::before 边框环——后者受字体回退影响
+  // 会渲染成竖椭圆或带缺口，SVG 几何图形在所有平台都是正圆/正几何。
+  const ICON_ATTRS = { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', 'aria-hidden': true };
+  const ICON_STROKE = { stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' };
+  const stepIcon = st => {
+    switch (st.state) {
+      case 'done': return h('svg', ICON_ATTRS, h('path', { d: 'M3.5 8.5l3 3 6-6.5', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }));
+      case 'failed': return h('svg', ICON_ATTRS, h('path', { d: 'M4.5 4.5l7 7M11.5 4.5l-7 7', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' }));
+      case 'warn': return h('svg', ICON_ATTRS,
+        h('path', { d: 'M8 2.4l5.7 10.4H2.3L8 2.4z', stroke: 'currentColor', strokeWidth: 1.5, strokeLinejoin: 'round' }),
+        h('path', { d: 'M8 6.4v3', ...ICON_STROKE }),
+        h('circle', { cx: 8, cy: 11.1, r: 0.85, fill: 'currentColor', stroke: 'none' }));
+      case 'manual': return h('svg', ICON_ATTRS, h('path', { d: 'M3 4.5h10M3 8h10M3 11.5h10', ...ICON_STROKE }));
+      case 'running': return h('svg', { ...ICON_ATTRS, className: 'dupd-icon-spin' },
+        h('circle', { cx: 8, cy: 8, r: 5.5, stroke: 'var(--dsw-alias-border-l2)', strokeWidth: 2 }),
+        h('circle', { cx: 8, cy: 8, r: 5.5, stroke: 'var(--dsw-alias-brand-primary)', strokeWidth: 2, strokeLinecap: 'round', strokeDasharray: '26 8.6', transform: 'rotate(-90 8 8)' }));
+      default: return h('svg', ICON_ATTRS, h('circle', { cx: 8, cy: 8, r: 5.5, stroke: 'currentColor', strokeWidth: 1.5 }));
+    }
+  };
   const stepClass = st => 'dupd-step dupd-' + st.state;
 
   // 长耗时阶段（running/restarting/selfcheck）的进度条：running/selfcheck 有步骤可测量（按步数比例），

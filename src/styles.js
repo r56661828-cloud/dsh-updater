@@ -9,13 +9,14 @@ export const CSS = `
 .dupd-subtitle { margin: 6px 0 12px; font-size: 13px; color: var(--dsw-alias-label-secondary); }
 .dupd-steps-wrap { margin: 10px 0; }
 .dupd-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.dupd-step { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); font-size: 13px; }
-.dupd-step-icon { flex: none; width: 16px; text-align: center; }
+.dupd-step { display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); font-size: 13px; line-height: 18px; }
+.dupd-step-icon { flex: none; width: 16px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
+.dupd-step-icon svg { display: block; }
 .dupd-done .dupd-step-icon { color: var(--dsw-alias-state-success-primary); }
 .dupd-failed .dupd-step-icon { color: var(--dsw-alias-state-error-primary); }
 .dupd-warn .dupd-step-icon { color: var(--dsw-alias-state-warn-primary); }
-.dupd-running .dupd-step-icon { font-size: 0; }
-.dupd-running .dupd-step-icon::before { content: ''; display: block; width: 13px; height: 13px; margin: 0 auto; border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-brand-primary); border-radius: 50%; animation: dupd-spin 0.8s linear infinite; }
+.dupd-pending .dupd-step-icon { color: var(--dsw-alias-label-secondary); }
+.dupd-icon-spin { animation: dupd-spin 0.8s linear infinite; transform-origin: center; }
 .dupd-step-result { opacity: .78; word-break: break-all; }
 .dupd-step-live { opacity: .6; }
 @keyframes dupd-spin { to { transform: rotate(360deg); } }
